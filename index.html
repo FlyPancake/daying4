@@ -244,6 +244,7 @@
             <span><kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">←</kbd> / <kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">→</kbd> 上/下一题</span>
             <span><kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">Tab</kbd> 播放发音</span>
             <span>显示答案后 <kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">Space</kbd> 展开/收起例句</span>
+            <span>例句展开后 <kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">1/2/3</kbd> 朗读例句</span>
             <span><kbd class="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">Enter</kbd> 提交/下一题</span>
           </div>
         </div>
@@ -315,7 +316,7 @@
                   </div>
                 </div>
                 <div id="fcBackBody" class="my-4 space-y-2 max-h-44 overflow-y-auto pr-1"></div>
-                <div class="text-center text-xs text-slate-400">按 Space 查看/收起例句 · 点击卡片翻回正面 · 点「斩」彻底熟识永不再现</div>
+                <div class="text-center text-xs text-slate-400">按 Space 查看/收起例句（展开后按 1/2/3 读例句） · 点击卡片翻回正面 · 点「斩」彻底熟识永不再现</div>
               </div>
             </div>
           </div>
@@ -935,29 +936,110 @@
       return safe.replace(re, '<mark class="bg-indigo-100/90 text-indigo-900 font-semibold px-0.5 rounded">$1</mark>');
     }
 
+    let lastOpenedExamplesBox = null;
+
+    function scrollToPageBottom(boxEl = null) {
+      let lastTarget = 0;
+      const getBottom = () => {
+        const scrollEl = document.scrollingElement || document.documentElement;
+        return Math.max(
+          scrollEl ? scrollEl.scrollHeight : 0,
+          document.documentElement.scrollHeight,
+          document.body.scrollHeight
+        );
+      };
+      const doScroll = () => {
+        if (boxEl && boxEl.classList.contains("hidden")) return;
+        const target = getBottom();
+        lastTarget = target;
+        window.scrollTo({ top: target, behavior: "smooth" });
+      };
+      requestAnimationFrame(() => {
+        requestAnimationFrame(doScroll);
+      });
+      setTimeout(() => {
+        if (boxEl && boxEl.classList.contains("hidden")) return;
+        const target = getBottom();
+        if (target > lastTarget + 2) {
+          window.scrollTo({ top: target, behavior: "smooth" });
+        }
+      }, 150);
+    }
+
+    function scrollExamplesBoxIntoView(boxEl) {
+      if (!boxEl) return;
+      const doScroll = () => {
+        if (boxEl.classList.contains("hidden")) return;
+        const rect = boxEl.getBoundingClientRect();
+        const viewportH = window.innerHeight || document.documentElement.clientHeight;
+        if (rect.bottom > viewportH - 16) {
+          window.scrollBy({ top: rect.bottom - viewportH + 24, behavior: "smooth" });
+        }
+      };
+      requestAnimationFrame(() => {
+        requestAnimationFrame(doScroll);
+      });
+    }
+
+    function getActiveExamplesBox() {
+      if (state.tab === "spell") {
+        if (!state.spAnswered || !state.spExamplesOpen) return null;
+        const box = document.getElementById("spExamplesBox");
+        return box && !box.classList.contains("hidden") ? box : null;
+      }
+      if (state.tab === "flashcard") {
+        if (!state.fcFlipped || !state.fcExamplesOpen) return null;
+        const box = document.getElementById("fcExamplesBox");
+        return box && !box.classList.contains("hidden") ? box : null;
+      }
+      if (state.tab === "quiz") {
+        if (!state.qAnswered || !state.qExamplesOpen) return null;
+        const box = document.getElementById("qExamplesBox");
+        return box && !box.classList.contains("hidden") ? box : null;
+      }
+      if (state.tab === "mistakes" || state.tab === "wordlist") {
+        const panel = document.getElementById(`tab-${state.tab}`);
+        if (lastOpenedExamplesBox && panel && panel.contains(lastOpenedExamplesBox) && !lastOpenedExamplesBox.classList.contains("hidden")) {
+          return lastOpenedExamplesBox;
+        }
+        return null;
+      }
+      return null;
+    }
+
+    function getExampleShortcutNumber(e) {
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
+      if (e.key === "1" || e.code === "Digit1") return 1;
+      if (e.key === "2" || e.code === "Digit2") return 2;
+      if (e.key === "3" || e.code === "Digit3") return 3;
+      return null;
+    }
+
     function renderExamplesBox(containerEl, item, showSpaceHint = true) {
       const list = EXAMPLES[item.id] || [];
       if (!list.length) {
         containerEl.innerHTML = `<div class="text-xs text-slate-500">暂无该词例句。</div>`;
         return;
       }
+      const maxShortcut = Math.min(list.length, 3);
+      const numKeysHint = Array.from({ length: maxShortcut }, (_, i) => i + 1).join("/");
       containerEl.innerHTML = `
         <div class="flex items-center justify-between gap-2 pb-1 border-b border-indigo-100/90">
           <div class="flex items-center gap-1.5">
             <span class="text-xs font-bold text-indigo-800">📖 例句与翻译</span>
             <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-700">${list.length} 句</span>
           </div>
-          <span class="text-[11px] text-indigo-500">${showSpaceHint ? "点击 🔊 朗读例句 · 按 Space 收起" : "点击 🔊 朗读例句"}</span>
+          <span class="text-[11px] text-indigo-500">${showSpaceHint ? `按 ${numKeysHint} 或点击 🔊 朗读例句 · 按 Space 收起` : `按 ${numKeysHint} 或点击 🔊 朗读例句`}</span>
         </div>
         <div class="space-y-2.5">
           ${list.map(([en, zh], i) => `
             <div class="bg-white/95 rounded-xl p-3 border border-indigo-100/90 flex items-start gap-2.5">
-              <span class="shrink-0 w-5 h-5 mt-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px] flex items-center justify-center">${i + 1}</span>
+              <span class="shrink-0 w-5 h-5 mt-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px] flex items-center justify-center" title="${i < 3 ? `按数字键 ${i + 1} 朗读此例句` : ""}">${i + 1}</span>
               <div class="flex-1 min-w-0 space-y-1">
                 <div class="text-sm text-slate-900 leading-relaxed">${highlightTermInSentence(en, item.term)}</div>
                 <div class="text-xs sm:text-[13px] text-slate-600 leading-relaxed">${escapeHtml(zh)}</div>
               </div>
-              <button type="button" data-speak-sent="${escapeHtml(en)}" class="ex-speak-btn shrink-0 mt-0.5 px-2 py-1 rounded-lg text-xs text-indigo-600 hover:bg-indigo-50 transition" title="朗读此例句">🔊</button>
+              <button type="button" data-ex-idx="${i + 1}" data-speak-sent="${escapeHtml(en)}" class="ex-speak-btn shrink-0 mt-0.5 px-2 py-1 rounded-lg text-xs text-indigo-600 hover:bg-indigo-50 transition inline-flex items-center gap-1" title="${i < 3 ? `朗读此例句（按键盘 ${i + 1}）` : "朗读此例句"}">🔊${i < 3 ? `<kbd class="px-1 py-0.2 rounded bg-indigo-50/90 text-[10px] font-semibold text-indigo-600 border border-indigo-200/80">${i + 1}</kbd>` : ""}</button>
             </div>
           `).join("")}
         </div>
@@ -1295,7 +1377,7 @@
       inp.focus();
     }
 
-    function updateSpellExamplesUI() {
+    function updateSpellExamplesUI(shouldScroll = false) {
       const box = document.getElementById("spExamplesBox");
       const btn = document.getElementById("spToggleExamplesBtn");
       const item = pickSpellingItem(getPool(false));
@@ -1307,6 +1389,7 @@
         renderExamplesBox(box, item);
         box.classList.remove("hidden");
         if (btn) btn.textContent = "📖 收起例句 (Space)";
+        if (shouldScroll) scrollToPageBottom(box);
       } else {
         box.classList.add("hidden");
         if (btn) btn.textContent = "📖 查看例句与翻译 (Space)";
@@ -1316,7 +1399,7 @@
     function toggleSpellExamples() {
       if (!state.spAnswered) return;
       state.spExamplesOpen = !state.spExamplesOpen;
-      updateSpellExamplesUI();
+      updateSpellExamplesUI(state.spExamplesOpen);
     }
 
     function goPrevSpelling() {
@@ -1701,7 +1784,7 @@
       updateFlashcardExamplesUI(item);
     }
 
-    function updateFlashcardExamplesUI(itemOverride = null) {
+    function updateFlashcardExamplesUI(itemOverride = null, shouldScroll = false) {
       const box = document.getElementById("fcExamplesBox");
       const btn = document.getElementById("fcToggleExamplesBtn");
       const item = itemOverride || pickFlashcard(getPool(true)).item;
@@ -1715,6 +1798,7 @@
         renderExamplesBox(box, item);
         box.classList.remove("hidden");
         if (btn) btn.textContent = "📖 收起例句 (Space)";
+        if (shouldScroll) scrollToPageBottom(box);
       } else {
         box.classList.add("hidden");
         if (btn) btn.textContent = "📖 例句 (Space)";
@@ -1724,7 +1808,7 @@
     function toggleFlashcardExamples() {
       if (!state.fcFlipped) return;
       state.fcExamplesOpen = !state.fcExamplesOpen;
-      updateFlashcardExamplesUI();
+      updateFlashcardExamplesUI(null, state.fcExamplesOpen);
     }
 
     function goPrevFlashcard() {
@@ -1931,7 +2015,7 @@
       renderQuizQ();
     }
 
-    function updateQuizExamplesUI(itemOverride = null) {
+    function updateQuizExamplesUI(itemOverride = null, shouldScroll = false) {
       const box = document.getElementById("qExamplesBox");
       const btn = document.getElementById("qToggleExamplesBtn");
       if (!box) return;
@@ -1944,6 +2028,7 @@
         renderExamplesBox(box, item);
         box.classList.remove("hidden");
         if (btn) btn.textContent = "📖 收起例句 (Space)";
+        if (shouldScroll) scrollToPageBottom(box);
       } else {
         box.classList.add("hidden");
         if (btn) btn.textContent = "📖 查看例句与翻译 (Space)";
@@ -1953,7 +2038,7 @@
     function toggleQuizExamples() {
       if (!state.qAnswered) return;
       state.qExamplesOpen = !state.qExamplesOpen;
-      updateQuizExamplesUI();
+      updateQuizExamplesUI(null, state.qExamplesOpen);
     }
 
     function goPrevQuiz() {
@@ -2042,7 +2127,7 @@
           <div id="qExamplesBox" class="hidden rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-4 space-y-2.5 examples-animate"></div>
           <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <button id="qPrevBtn" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition ${state.qIdx === 0 ? "opacity-50" : ""}" title="键盘左键 ←">← 上一题</button>
-            <span class="text-[11px] text-slate-400 hidden sm:inline">←/→ 切题 · Tab 发音 · 答案后 Space 看例句</span>
+            <span class="text-[11px] text-slate-400 hidden sm:inline">←/→ 切题 · Tab 发音 · 答案后 Space 看例句 · 1/2/3 读例句</span>
             <button id="qNextBtn" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition" title="键盘右键 →">${isLast && state.qAnswered ? "查看成绩 →" : "下一题 →"}</button>
           </div>
         </div>
@@ -2149,9 +2234,12 @@
           if (item) renderExamplesBox(box, item, false);
           box.classList.remove("hidden");
           b.textContent = "📖 收起";
+          lastOpenedExamplesBox = box;
+          scrollExamplesBoxIntoView(box);
         } else {
           box.classList.add("hidden");
           b.textContent = "📖 例句";
+          if (lastOpenedExamplesBox === box) lastOpenedExamplesBox = null;
         }
       }));
       body.querySelectorAll(".mb-rm").forEach(b => b.addEventListener("click", () => {
@@ -2223,9 +2311,12 @@
           if (item) renderExamplesBox(box, item, false);
           box.classList.remove("hidden");
           b.textContent = "📖 收起";
+          lastOpenedExamplesBox = box;
+          scrollExamplesBoxIntoView(box);
         } else {
           box.classList.add("hidden");
           b.textContent = "📖 例句";
+          if (lastOpenedExamplesBox === box) lastOpenedExamplesBox = null;
         }
       }));
       body.querySelectorAll(".wl-zh").forEach(el => el.addEventListener("click", () => el.classList.toggle("revealed")));
@@ -2252,6 +2343,7 @@
     // ================= TAB & SCOPE ROUTING =================
     function switchTab(tab, isInitialRestore = false) {
       state.tab = tab;
+      lastOpenedExamplesBox = null;
       document.querySelectorAll(".tab-btn").forEach(b => {
         const active = b.dataset.tab === tab;
         b.className = active
@@ -2767,12 +2859,39 @@
         }
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+        const activeEl = document.activeElement;
+        const isTypingField = activeEl && (
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          (activeEl.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "reset"].includes((activeEl.type || "").toLowerCase()))
+        );
+        const isSpInput = activeEl && activeEl.id === "spInput";
+
+        // 0. 1 / 2 / 3 -> When example sentences are open, pronounce example 1 / 2 / 3
+        const exNum = getExampleShortcutNumber(e);
+        if (exNum !== null) {
+          const canTriggerEx = state.tab === "spell"
+            ? (!isTypingField || (isSpInput && state.spAnswered))
+            : !isTypingField;
+          if (canTriggerEx) {
+            const activeExBox = getActiveExamplesBox();
+            if (activeExBox) {
+              e.preventDefault();
+              if (e.repeat) return;
+              const btn = activeExBox.querySelector(`.ex-speak-btn[data-ex-idx="${exNum}"]`);
+              if (btn && btn.dataset.speakSent) {
+                speakText(btn.dataset.speakSent, { isSentence: true, buttonEl: btn });
+              } else {
+                const count = activeExBox.querySelectorAll(".ex-speak-btn").length;
+                if (count > 0) showToast(`当前词仅有 ${count} 条例句`);
+              }
+              return;
+            }
+          }
+        }
+
         const inPracticeTab = state.tab === "spell" || state.tab === "flashcard" || state.tab === "quiz";
         if (!inPracticeTab) return;
-
-        const activeEl = document.activeElement;
-        const isTypingField = activeEl && ["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName);
-        const isSpInput = activeEl && activeEl.id === "spInput";
 
         // 1. Tab -> Play current word pronunciation
         if (e.key === "Tab") {
@@ -2817,12 +2936,14 @@
             if (!state.spAnswered) return;
             if (isTypingField && !isSpInput) return;
             e.preventDefault();
+            if (e.repeat) return;
             toggleSpellExamples();
             return;
           }
           if (isTypingField) return;
           if (state.tab === "flashcard") {
             e.preventDefault();
+            if (e.repeat) return;
             if (!state.fcFlipped) {
               state.fcFlipped = true;
               state.fcExamplesOpen = false;
@@ -2835,6 +2956,7 @@
           if (state.tab === "quiz") {
             if (!state.qAnswered) return;
             e.preventDefault();
+            if (e.repeat) return;
             toggleQuizExamples();
             return;
           }
